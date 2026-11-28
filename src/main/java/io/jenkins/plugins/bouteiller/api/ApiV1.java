@@ -39,6 +39,9 @@ public final class ApiV1 {
             features.add("stages");
             features.add("inputs");
         }
+        if (BouteillerConfiguration.get().isSonarEnabled()) {
+            features.add("sonar");
+        }
         body.put("features", features);
         JsonResponses.send(response, HttpServletResponse.SC_OK, body);
     }
@@ -67,7 +70,17 @@ public final class ApiV1 {
         }
     }
 
-    /** {@code /job/{path}/{n}/stages} and {@code /job/{path}/{n}/inputs} of Pipeline builds. */
+    /** {@code GET /sonar/analyses}: the last analysis of each SonarQube project of each job the user can read. */
+    // Jobs are looked up with getItemByFullName, which requires Item/Read; read only, GET only.
+    @SuppressWarnings({"lgtm[jenkins/no-permission-check]", "lgtm[jenkins/csrf]"})
+    public void doSonar(StaplerRequest2 request, StaplerResponse2 response) throws IOException {
+        SonarResource.serve(request, response);
+    }
+
+    /**
+     * {@code /job/{path}/{n}/stages} and {@code /job/{path}/{n}/inputs} of Pipeline builds, {@code /job/{path}/{n}/sonar}
+     * of any build.
+     */
     // Jobs are looked up with getItemByFullName, which requires Item/Read; read only, GET only.
     @SuppressWarnings({"lgtm[jenkins/no-permission-check]", "lgtm[jenkins/csrf]"})
     public void doJob(StaplerRequest2 request, StaplerResponse2 response) throws IOException {

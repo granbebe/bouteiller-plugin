@@ -5,6 +5,8 @@ import hudson.model.Job;
 import hudson.model.Run;
 import io.jenkins.plugins.bouteiller.Pipelines;
 import io.jenkins.plugins.bouteiller.pipeline.PipelineRuns;
+import io.jenkins.plugins.bouteiller.sonar.SonarAnalysesAction;
+import io.jenkins.plugins.bouteiller.sonar.SonarAnalysis;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -18,7 +20,7 @@ import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 
 /**
- * {@code /job/{path}/{n}/stages} and {@code /job/{path}/{n}/inputs}: the path of the job as in the URLs of
+ * {@code /job/{path}/{n}/stages}, {@code /job/{path}/{n}/inputs} and {@code /job/{path}/{n}/sonar}: the path of the job as in the URLs of
  * Jenkins ({@code job/folder/job/name}), with the permissions of the current user.
  */
 final class BuildResource {
@@ -84,7 +86,7 @@ final class BuildResource {
             return;
         }
         Location location = parse(request.getRestOfPath());
-        if (location == null || !(location.resource().equals("stages") || location.resource().equals("inputs"))) {
+        if (location == null || !List.of("stages", "inputs", "sonar").contains(location.resource())) {
             JsonResponses.error(response, HttpServletResponse.SC_NOT_FOUND, "no such resource");
             return;
         }
@@ -93,6 +95,14 @@ final class BuildResource {
         Run<?, ?> run = job == null ? null : job.getBuildByNumber(location.number());
         if (run == null) {
             JsonResponses.error(response, HttpServletResponse.SC_NOT_FOUND, "no such build");
+            return;
+        }
+        if (location.resource().equals("sonar")) {
+            SonarAnalysesAction action = run.getAction(SonarAnalysesAction.class);
+            List<Map<String, Object>> analyses = action == null
+                    ? List.of()
+                    : action.getAnalyses().stream().map(SonarAnalysis::toJson).toList();
+            JsonResponses.send(response, HttpServletResponse.SC_OK, Map.of("analyses", analyses));
             return;
         }
         if (!Pipelines.isInstalled() || !PipelineRuns.isPipeline(run)) {

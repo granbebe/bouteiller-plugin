@@ -8,6 +8,9 @@ app works without it. It brings:
   phone).
 - **A stable API** for the stages and pending inputs of Pipeline builds, computed from the flow graph: the same
   whatever display plugins (Stage View, Graph View) are installed.
+- **SonarQube analyses of the builds**, found in their logs, so that the app links each job to its SonarQube projects
+  whatever the way the analysis is run (Maven `sonar:sonar`, Gradle, SonarScanner CLI…), with or without the SonarQube
+  Scanner plugin. The plugin never contacts SonarQube and holds no SonarQube credentials.
 
 No required plugin dependency: the Pipeline features need `workflow-job` (and `pipeline-input-step` for inputs), and
 are off without them.
@@ -23,9 +26,24 @@ only; the notification service extension of the app decrypts the event on the de
 The plugin never holds an APNs key: it cannot send anything to a device that did not register with it, and the relay
 access token only lets it notify that device.
 
+## SonarQube analyses
+
+Every SonarQube scanner ends an analysis with two lines, whatever its prefix:
+
+```
+ANALYSIS SUCCESSFUL, you can find the results at: https://sonar.example.com/dashboard?id=com.example:app
+More about the report processing at https://sonar.example.com/api/ce/task?id=AXyz
+```
+
+The logs of freestyle, Maven and multi-configuration builds are read as they are written, on the controller, with a
+substring search per line; the log itself is left unchanged. Pipeline builds are read when they complete, from the
+last 64 KB of the log of each step (a scanner prints both lines at the end of its step). The analyses are kept with
+the build, and the last analysis of each project of each job in
+`JENKINS_HOME/io.jenkins.plugins.bouteiller.sonar.SonarIndex.xml`, which follows the renaming and deletion of jobs.
+
 ## Configuration
 
-*Manage Jenkins › System › Bouteiller*: turn push notifications on or off; under *Advanced*, the relay URL (default
+*Manage Jenkins › System › Bouteiller*: turn push notifications on or off, and the search of SonarQube analyses; under *Advanced*, the relay URL (default
 `https://bouteiller-relay.mannocci.fr`), the use of the Jenkins HTTP proxy, and a *Test the relay* button.
 
 *Manage Jenkins › Bouteiller devices*: registered devices per user, with revocation.
@@ -47,6 +65,8 @@ Standard Jenkins authentication (user name and API token), prefix `/bouteiller/a
 | `POST` | `/registrations/{id}/test` | Send a test notification now |
 | `GET` | `/job/{path}/{n}/stages` | Stages and parallel branches of a Pipeline build, with status, timing and agent |
 | `GET` | `/job/{path}/{n}/inputs` | Pending inputs of a Pipeline build, with their parameters |
+| `GET` | `/job/{path}/{n}/sonar` | SonarQube analyses of a build: server, project key, branch or pull request, task |
+| `GET` | `/sonar/analyses` | Last analysis of each SonarQube project of each job the user can read |
 
 `{path}` is the path of the job as in the URLs of Jenkins (`job/folder/job/name`).
 

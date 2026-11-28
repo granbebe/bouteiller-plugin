@@ -22,6 +22,7 @@ public final class BouteillerConfiguration extends GlobalConfiguration {
     private boolean pushEnabled = true;
     private String relayUrl = DEFAULT_RELAY_URL;
     private boolean useProxy = true;
+    private boolean sonarEnabled = true;
 
     public BouteillerConfiguration() {
         load();
@@ -49,6 +50,17 @@ public final class BouteillerConfiguration extends GlobalConfiguration {
     public void setRelayUrl(String relayUrl) {
         String trimmed = relayUrl == null ? "" : relayUrl.trim();
         this.relayUrl = trimmed.isEmpty() ? DEFAULT_RELAY_URL : trimmed.replaceAll("/+$", "");
+        save();
+    }
+
+    /** Whether the SonarQube analyses of the builds are looked for in their logs, for the app. */
+    public boolean isSonarEnabled() {
+        return sonarEnabled;
+    }
+
+    @DataBoundSetter
+    public void setSonarEnabled(boolean sonarEnabled) {
+        this.sonarEnabled = sonarEnabled;
         save();
     }
 

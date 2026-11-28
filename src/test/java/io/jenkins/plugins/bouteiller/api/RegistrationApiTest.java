@@ -55,10 +55,10 @@ class RegistrationApiTest {
         assertEquals(200, response.statusCode());
         Map<String, Object> body = Json.parseObject(response.body());
         assertNotNull(body.get("version"));
-        assertEquals(List.of("push", "stages", "inputs"), body.get("features"));
+        assertEquals(List.of("push", "stages", "inputs", "sonar"), body.get("features"));
         BouteillerConfiguration.get().setPushEnabled(false);
         body = Json.parseObject(call(root, "GET", "bouteiller/api/v1/info", "alice", aliceToken, null).body());
-        assertEquals(List.of("stages", "inputs"), body.get("features"));
+        assertEquals(List.of("stages", "inputs", "sonar"), body.get("features"));
     }
 
     @Test

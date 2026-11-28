@@ -14,6 +14,8 @@ public final class SonarAnalysis implements Serializable {
     private static final long serialVersionUID = 1L;
 
     private final String serverUrl;
+    // The key of the SonarQube project (e.g. com.example:app), printed in the build log: not a secret.
+    @SuppressWarnings("lgtm[jenkins/plaintext-storage]")
     private final String projectKey;
     private final String branch;
     private final String pullRequest;

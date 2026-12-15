@@ -6,8 +6,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Reads the lines the Jenkins Dependency-Track plugin (7.x) prints, in English or German, the languages of its
- * messages:
+ * Reads the lines the Jenkins Dependency-Track plugin prints, in English or German, the languages of its messages
+ * (before version 5.2, the publishing line has no artifact name):
  *
  * <pre>
  * [DependencyTrack] Publishing artifact "bom.json" to Dependency-Track - https://dtrack-api.example.com
@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
 public final class DependencyTrackLogScanner {
     private static final String PREFIX = "[DependencyTrack] ";
     private static final Pattern ANSI = Pattern.compile("\u001B\\[[0-9;?]*[A-Za-z]");
-    private static final Pattern PUBLISHING = Pattern.compile("(?:Publishing artifact|Hochladen von Artefakt) \".*\" (?:to|in) Dependency-Track - (\\S+)");
+    private static final Pattern PUBLISHING = Pattern.compile("(?:Publishing artifact|Hochladen von Artefakt)(?: \".*\")? (?:to|in) Dependency-Track - (\\S+)");
     private static final Pattern SUCCESS = Pattern.compile("(https?://\\S+?)/projects/([0-9a-fA-F-]{36})?(?=\\s|$)");
     private static final Pattern LOOKUP = Pattern.compile("with name \"(.*)\" and version \"(.*)\"");
 

@@ -81,12 +81,14 @@
             <artifactId>pipeline-input-step</artifactId>
             <optional>true</optional>
         </dependency>
-        <!-- The Dependency-Track plugin is optional too (version 1.4 of the app): only DependencyTrackActions refers to
-             it, and only once DependencyTrackPlugin.isInstalled(). -->
+        <!-- The Dependency-Track plugin is optional too: only DependencyTrackActions refers to it, and only once
+             DependencyTrackPlugin.isInstalled(). Jenkins also refuses an installed optional dependency older than the
+             version declared here: the oldest version whose action (ResultLinkAction, project name and version) is
+             read, so that installations of an older plugin keep loading this one. -->
         <dependency>
             <groupId>org.jenkins-ci.plugins</groupId>
             <artifactId>dependency-track</artifactId>
-            <version>7.2.0</version>
+            <version>3.0.0</version>
             <optional>true</optional>
         </dependency>
         <dependency>

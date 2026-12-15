@@ -76,6 +76,23 @@ class DependencyTrackLogScannerTest {
         assertEquals(UUID, upload.getProjectId());
     }
 
+    /** Versions 3 to 5.1 of the Dependency-Track plugin: no artifact name in the publishing line. */
+    @Test
+    void olderVersionsOfThePlugin() {
+        DependencyTrackUpload upload = scan(List.of(
+                "[DependencyTrack] Publishing artifact to Dependency-Track - https://dt.example.com",
+                "[DependencyTrack] The artifact was successfully published. You may now navigate to https://dt.example.com/projects/ to view the results.",
+                "[DependencyTrack] Looking up id of newly created project with name \"shop\" and version \"beta\""));
+        assertEquals("https://dt.example.com", upload.getApiUrl());
+        assertEquals("shop", upload.getProjectName());
+        DependencyTrackUpload german = scan(List.of(
+                "[DependencyTrack] Hochladen von Artefakt in Dependency-Track - https://dt.example.com",
+                "[DependencyTrack] Das Artefakt wurde erfolgreich hochgeladen. Sie können nun https://dt.example.com/projects/" + UUID
+                        + " aufrufen, um die Ergebnisse anzusehen."));
+        assertEquals("https://dt.example.com", german.getApiUrl());
+        assertEquals(UUID, german.getProjectId());
+    }
+
     @Test
     void noUpload() {
         assertNull(scan(List.of("[INFO] BUILD SUCCESS", "[DependencyTrack] Publishing artifact \"bom.json\" to Dependency-Track - https://x")));

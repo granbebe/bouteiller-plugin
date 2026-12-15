@@ -16,7 +16,7 @@ app works without it. It brings:
   Dependency-Track and holds no Dependency-Track key.
 
 No required plugin dependency: the Pipeline features need `workflow-job` (and `pipeline-input-step` for inputs), the
-Dependency-Track uploads need `dependency-track` (7.x), and they are off without them.
+Dependency-Track uploads need `dependency-track` (3.0 or later), and they are off without them.
 
 ## How push works
 

@@ -23,6 +23,7 @@ public final class BouteillerConfiguration extends GlobalConfiguration {
     private String relayUrl = DEFAULT_RELAY_URL;
     private boolean useProxy = true;
     private boolean sonarEnabled = true;
+    private boolean dependencyTrackEnabled = true;
 
     public BouteillerConfiguration() {
         load();
@@ -61,6 +62,20 @@ public final class BouteillerConfiguration extends GlobalConfiguration {
     @DataBoundSetter
     public void setSonarEnabled(boolean sonarEnabled) {
         this.sonarEnabled = sonarEnabled;
+        save();
+    }
+
+    /**
+     * Whether the uploads of the Jenkins Dependency-Track plugin are recorded, for the app (version 1.4). Without that
+     * plugin, nothing is recorded whatever this setting.
+     */
+    public boolean isDependencyTrackEnabled() {
+        return dependencyTrackEnabled;
+    }
+
+    @DataBoundSetter
+    public void setDependencyTrackEnabled(boolean dependencyTrackEnabled) {
+        this.dependencyTrackEnabled = dependencyTrackEnabled;
         save();
     }
 

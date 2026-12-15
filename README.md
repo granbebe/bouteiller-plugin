@@ -11,9 +11,12 @@ app works without it. It brings:
 - **SonarQube analyses of the builds**, found in their logs, so that the app links each job to its SonarQube projects
   whatever the way the analysis is run (Maven `sonar:sonar`, Gradle, SonarScanner CLI…), with or without the SonarQube
   Scanner plugin. The plugin never contacts SonarQube and holds no SonarQube credentials.
+- **Dependency-Track uploads of the builds**, so that the app links each job to the Dependency-Track project it sends
+  its BOM to. The Dependency-Track plugin does not export them in the API of the builds. The plugin never contacts
+  Dependency-Track and holds no Dependency-Track key.
 
-No required plugin dependency: the Pipeline features need `workflow-job` (and `pipeline-input-step` for inputs), and
-are off without them.
+No required plugin dependency: the Pipeline features need `workflow-job` (and `pipeline-input-step` for inputs), the
+Dependency-Track uploads need `dependency-track` (7.x), and they are off without them.
 
 ## How push works
 
@@ -41,9 +44,29 @@ last 64 KB of the log of each step (a scanner prints both lines at the end of it
 the build, and the last analysis of each project of each job in
 `JENKINS_HOME/io.jenkins.plugins.bouteiller.sonar.SonarIndex.xml`, which follows the renaming and deletion of jobs.
 
+## Dependency-Track uploads
+
+When a build of any kind completes, the plugin reads what the `dependencyTrackPublisher` step of the Dependency-Track
+plugin left:
+
+- in **synchronous** mode, its action on the build: UUID, name and version of the project;
+- in both modes, the last 512 KB of the log, in English or German, for the address of the API and, in **asynchronous**
+  mode, the UUID of the project when the job designates it by UUID:
+
+```
+[DependencyTrack] Publishing artifact "bom.json" to Dependency-Track - https://dtrack-api.example.com
+[DependencyTrack] The artifact was successfully published. You may now navigate to https://dtrack.example.com/projects/1f2… to view the results.
+```
+
+An asynchronous upload to a project designated by name and version tells nothing about the project: the app links
+such a job by hand. The last upload of each project of each job is kept in
+`JENKINS_HOME/io.jenkins.plugins.bouteiller.dependencytrack.DependencyTrackIndex.xml`, which follows the renaming and
+deletion of jobs.
+
 ## Configuration
 
-*Manage Jenkins › System › Bouteiller*: turn push notifications on or off, and the search of SonarQube analyses; under *Advanced*, the relay URL (default
+*Manage Jenkins › System › Bouteiller*: turn push notifications on or off, the search of SonarQube analyses, and the
+record of Dependency-Track uploads; under *Advanced*, the relay URL (default
 `https://bouteiller-relay.mannocci.fr`), the use of the Jenkins HTTP proxy, and a *Test the relay* button.
 
 *Manage Jenkins › Bouteiller devices*: registered devices per user, with revocation.
@@ -67,6 +90,7 @@ Standard Jenkins authentication (user name and API token), prefix `/bouteiller/a
 | `GET` | `/job/{path}/{n}/inputs` | Pending inputs of a Pipeline build, with their parameters |
 | `GET` | `/job/{path}/{n}/sonar` | SonarQube analyses of a build: server, project key, branch or pull request, task |
 | `GET` | `/sonar/analyses` | Last analysis of each SonarQube project of each job the user can read |
+| `GET` | `/dependency-track/uploads` | Last upload of each Dependency-Track project of each job the user can read: API and interface addresses, UUID, name and version of the project, mode, build |
 
 `{path}` is the path of the job as in the URLs of Jenkins (`job/folder/job/name`).
 

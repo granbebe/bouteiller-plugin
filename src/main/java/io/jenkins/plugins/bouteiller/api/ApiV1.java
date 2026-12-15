@@ -3,6 +3,7 @@ package io.jenkins.plugins.bouteiller.api;
 import hudson.PluginWrapper;
 import hudson.model.User;
 import io.jenkins.plugins.bouteiller.BouteillerConfiguration;
+import io.jenkins.plugins.bouteiller.DependencyTrackPlugin;
 import io.jenkins.plugins.bouteiller.Pipelines;
 import io.jenkins.plugins.bouteiller.Registration;
 import jakarta.servlet.http.HttpServletResponse;
@@ -15,6 +16,7 @@ import jenkins.model.Jenkins;
 import jenkins.security.stapler.StaplerAccessibleType;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
+import org.kohsuke.stapler.WebMethod;
 
 /** Version 1 of the API of the app, {@code /bouteiller/api/v1}. */
 @StaplerAccessibleType
@@ -41,6 +43,9 @@ public final class ApiV1 {
         }
         if (BouteillerConfiguration.get().isSonarEnabled()) {
             features.add("sonar");
+        }
+        if (BouteillerConfiguration.get().isDependencyTrackEnabled() && DependencyTrackPlugin.isInstalled()) {
+            features.add("dependency-track");
         }
         body.put("features", features);
         JsonResponses.send(response, HttpServletResponse.SC_OK, body);
@@ -75,6 +80,14 @@ public final class ApiV1 {
     @SuppressWarnings({"lgtm[jenkins/no-permission-check]", "lgtm[jenkins/csrf]"})
     public void doSonar(StaplerRequest2 request, StaplerResponse2 response) throws IOException {
         SonarResource.serve(request, response);
+    }
+
+    /** {@code GET /dependency-track/uploads}: the last upload of each Dependency-Track project of each job the user can read. */
+    // Jobs are looked up with getItemByFullName, which requires Item/Read; read only, GET only.
+    @SuppressWarnings({"lgtm[jenkins/no-permission-check]", "lgtm[jenkins/csrf]"})
+    @WebMethod(name = "dependency-track")
+    public void doDependencyTrack(StaplerRequest2 request, StaplerResponse2 response) throws IOException {
+        DependencyTrackResource.serve(request, response);
     }
 
     /**

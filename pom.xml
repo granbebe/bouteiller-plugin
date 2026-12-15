@@ -81,6 +81,14 @@
             <artifactId>pipeline-input-step</artifactId>
             <optional>true</optional>
         </dependency>
+        <!-- The Dependency-Track plugin is optional too (version 1.4 of the app): only DependencyTrackActions refers to
+             it, and only once DependencyTrackPlugin.isInstalled(). -->
+        <dependency>
+            <groupId>org.jenkins-ci.plugins</groupId>
+            <artifactId>dependency-track</artifactId>
+            <version>7.2.0</version>
+            <optional>true</optional>
+        </dependency>
         <dependency>
             <groupId>org.jenkins-ci.plugins.workflow</groupId>
             <artifactId>workflow-cps</artifactId>

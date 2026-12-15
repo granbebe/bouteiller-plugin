@@ -7,6 +7,9 @@
         <f:entry field="sonarEnabled">
             <f:checkbox title="${%Find the SonarQube analyses in the logs of the builds, to link the jobs to their projects in the Bouteiller app}" default="true"/>
         </f:entry>
+        <f:entry field="dependencyTrackEnabled">
+            <f:checkbox title="${%Record the BOM uploads of the Dependency-Track plugin, to link the jobs to their projects in the Bouteiller app}" default="true"/>
+        </f:entry>
         <f:advanced>
             <f:entry title="${%Relay URL}" field="relayUrl">
                 <f:textbox/>

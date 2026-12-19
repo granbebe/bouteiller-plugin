@@ -16,6 +16,8 @@ import javax.crypto.spec.SecretKeySpec;
 public final class EventCipher {
     private static final int NONCE_LENGTH = 12;
     private static final int TAG_BITS = 128;
+    /** Bytes the encryption adds to the event, before base64: the nonce and the tag. */
+    static final int OVERHEAD = NONCE_LENGTH + TAG_BITS / 8;
     private static final SecureRandom RANDOM = new SecureRandom();
 
     private EventCipher() {}

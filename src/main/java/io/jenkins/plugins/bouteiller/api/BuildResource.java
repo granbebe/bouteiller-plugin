@@ -15,7 +15,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import jenkins.model.Jenkins;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 
@@ -90,8 +89,8 @@ final class BuildResource {
             JsonResponses.error(response, HttpServletResponse.SC_NOT_FOUND, "no such resource");
             return;
         }
-        // Null without the Item/Read permission: the job does not exist for this user.
-        Job<?, ?> job = Jenkins.get().getItemByFullName(location.jobFullName(), Job.class);
+        // Null without the Item/Read permission (see ReadableJobs): the job does not exist for this user.
+        Job<?, ?> job = ReadableJobs.find(location.jobFullName());
         Run<?, ?> run = job == null ? null : job.getBuildByNumber(location.number());
         if (run == null) {
             JsonResponses.error(response, HttpServletResponse.SC_NOT_FOUND, "no such build");

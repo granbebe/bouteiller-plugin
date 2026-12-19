@@ -6,6 +6,7 @@ import hudson.Extension;
 import hudson.XmlFile;
 import hudson.model.Saveable;
 import hudson.model.listeners.SaveableListener;
+import io.jenkins.plugins.bouteiller.util.StoreFiles;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -26,6 +27,8 @@ public final class RegistrationStore implements Saveable {
 
     private final List<Registration> registrations = new ArrayList<>();
     private transient boolean loaded;
+    /** The file could neither be read nor moved aside: saving would overwrite what it holds. */
+    private transient boolean unwritable;
 
     public static RegistrationStore get() {
         return Jenkins.get().getExtensionList(RegistrationStore.class).getInstance(RegistrationStore.class);
@@ -40,14 +43,8 @@ public final class RegistrationStore implements Saveable {
             return;
         }
         loaded = true;
-        XmlFile file = file();
-        if (file.exists()) {
-            try {
-                file.unmarshal(this);
-            } catch (IOException e) {
-                LOGGER.log(Level.WARNING, "Cannot read the Bouteiller registrations from " + file, e);
-            }
-        }
+        // An unreadable file is moved aside rather than overwritten by the next save (cf. StoreFiles).
+        unwritable = !StoreFiles.load(file(), this, registrations::clear, LOGGER, "the Bouteiller registrations");
     }
 
     @Override
@@ -56,6 +53,9 @@ public final class RegistrationStore implements Saveable {
             return;
         }
         XmlFile file = file();
+        if (unwritable) {
+            throw new IOException("Not saved: " + file + " could not be read, nor moved aside");
+        }
         file.write(this);
         SaveableListener.fireOnChange(this, file);
     }
@@ -75,6 +75,12 @@ public final class RegistrationStore implements Saveable {
                 .filter(registration -> registration.getUserId().equals(userId) && registration.getId().equals(id))
                 .findFirst()
                 .orElse(null);
+    }
+
+    /** Number of registrations of a user, expired ones included. */
+    public synchronized int count(String userId) {
+        ensureLoaded();
+        return (int) registrations.stream().filter(registration -> registration.getUserId().equals(userId)).count();
     }
 
     /**

@@ -49,9 +49,36 @@ public final class InputPendingListener implements GraphListener {
             return;
         }
         long occurredAt = System.currentTimeMillis();
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WAIT_MILLIS);
+        // Checked on the push threads, never on the thread of the Pipeline; each check that finds nothing schedules the
+        // next one instead of sleeping, so that no push thread is held while waiting.
+        PushDispatcher.get().schedule(() -> check(run, node, occurredAt, deadline), 0);
+    }
+
+    /** A scheduled task: its exception would otherwise be swallowed by its future. */
+    private static void check(Run<?, ?> run, FlowNode node, long occurredAt, long deadline) {
+        try {
+            checkNow(run, node, occurredAt, deadline);
+        } catch (InterruptedException e) {
+            // The push threads are stopping (Jenkins shutting down): no event.
+            Thread.currentThread().interrupt();
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Cannot build an event of " + run.getParent().getFullName(), e);
+        }
+    }
+
+    /** Publishes the event once the execution of the step is there; gives up after {@link #WAIT_MILLIS}. */
+    private static void checkNow(Run<?, ?> run, FlowNode node, long occurredAt, long deadline)
+            throws InterruptedException {
+        InputStepExecution execution = PendingInputs.executionOf(run, node);
+        if (execution == null) {
+            if (System.nanoTime() <= deadline) {
+                PushDispatcher.get().schedule(() -> check(run, node, occurredAt, deadline), POLL_MILLIS);
+            }
+            return;
+        }
         PushDispatcher.get().publish(run.getParent(), () -> {
-            InputStepExecution execution = awaitExecution(run, node);
-            if (execution == null || execution.isSettled()) {
+            if (execution.isSettled()) {
                 return null;
             }
             InputStep input = execution.getInput();
@@ -64,21 +91,5 @@ public final class InputPendingListener implements GraphListener {
                     !input.getParameters().isEmpty(),
                     occurredAt);
         });
-    }
-
-    private static InputStepExecution awaitExecution(Run<?, ?> run, FlowNode node) {
-        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(WAIT_MILLIS);
-        try {
-            while (true) {
-                InputStepExecution execution = PendingInputs.executionOf(run, node);
-                if (execution != null || System.nanoTime() > deadline) {
-                    return execution;
-                }
-                Thread.sleep(POLL_MILLIS);
-            }
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return null;
-        }
     }
 }

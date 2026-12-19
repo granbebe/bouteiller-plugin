@@ -127,6 +127,74 @@ class BuildNotificationTest {
     }
 
     @Test
+    void retriesStopWhenTheRegistrationChangedInTheMeantime() throws Exception {
+        j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
+                .grant(Jenkins.READ, Item.READ).everywhere().to("alice"));
+        FreeStyleProject job = j.createFreeStyleProject("job");
+
+        // Deleted while the retry was queued: nothing more is sent.
+        register("alice", "ab".repeat(32), "[{\"events\":[\"succeeded\"]}]");
+        relay.answer(request -> {
+            try {
+                RegistrationStore.get().remove("alice", "device");
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+            return Relay.Outcome.RETRY;
+        });
+        j.buildAndAssertSuccess(job);
+        relay.await(1);
+        Thread.sleep(500);
+        assertEquals(1, relay.received().size());
+
+        // Taken over by another device: the event meant for the first device is not sent to the second one.
+        register("alice", "ab".repeat(32), "[{\"events\":[\"succeeded\"]}]");
+        relay.answer(request -> {
+            try {
+                register("alice", "cd".repeat(32), "[{\"events\":[\"succeeded\"]}]");
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+            return Relay.Outcome.RETRY;
+        });
+        j.buildAndAssertSuccess(job);
+        relay.await(2);
+        Thread.sleep(500);
+        assertEquals(2, relay.received().size());
+        assertEquals("ab".repeat(32), relay.received().get(1).request().deviceToken());
+
+        // Push disabled while the retry was queued.
+        register("alice", "ab".repeat(32), "[{\"events\":[\"succeeded\"]}]");
+        relay.answer(request -> {
+            BouteillerConfiguration.get().setPushEnabled(false);
+            return Relay.Outcome.RETRY;
+        });
+        j.buildAndAssertSuccess(job);
+        relay.await(3);
+        Thread.sleep(500);
+        assertEquals(3, relay.received().size());
+
+        // Merely updated by the app (subscriptions renewed): the retry goes on with the current registration.
+        BouteillerConfiguration.get().setPushEnabled(true);
+        int[] attempts = {0};
+        relay.answer(request -> {
+            if (++attempts[0] == 1) {
+                try {
+                    register("alice", "ab".repeat(32), "[{\"events\":[\"succeeded\",\"failed\"]}]");
+                } catch (Exception e) {
+                    throw new AssertionError(e);
+                }
+                return Relay.Outcome.RETRY;
+            }
+            return Relay.Outcome.DELIVERED;
+        });
+        j.buildAndAssertSuccess(job);
+        relay.await(5);
+        Thread.sleep(300);
+        assertEquals(5, relay.received().size());
+    }
+
+    @Test
     void notifiesTheBuildOfTheProjectAloneNotTheBuildsOfItsParts() throws Exception {
         j.jenkins.setAuthorizationStrategy(new MockAuthorizationStrategy()
                 .grant(Jenkins.READ, Item.READ).everywhere().to("alice"));

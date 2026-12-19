@@ -17,8 +17,10 @@ import io.jenkins.plugins.bouteiller.push.FakeRelay;
 import io.jenkins.plugins.bouteiller.push.PushDispatcher;
 import io.jenkins.plugins.bouteiller.push.Relay;
 import io.jenkins.plugins.bouteiller.util.Json;
+import java.io.File;
 import java.net.URL;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
 import java.util.List;
 import java.util.Map;
 import jenkins.model.Jenkins;
@@ -112,6 +114,42 @@ class RegistrationApiTest {
         assertTrue(xml.contains("device-1"), xml);
         assertFalse(xml.contains(TOKEN_A));
         assertFalse(xml.contains("access-"));
+    }
+
+    @Test
+    void anUnreadableFileIsMovedAsideRatherThanOverwritten() throws Exception {
+        File file = new File(j.jenkins.getRootDir(), RegistrationStore.class.getName() + ".xml");
+        String truncated = "<io.jenkins.plugins.bouteiller.RegistrationStore><registrations><io.jenkins.plug";
+        Files.writeString(file.toPath(), truncated);
+        assertEquals(201, call(root, "PUT", PATH, "alice", aliceToken, registrationBody(TOKEN_A, null)).statusCode());
+        File[] aside = j.jenkins.getRootDir().listFiles((dir, name) -> name.startsWith(file.getName() + ".unreadable-"));
+        assertNotNull(aside);
+        assertEquals(1, aside.length);
+        assertEquals(truncated, Files.readString(aside[0].toPath()));
+        assertEquals(1, RegistrationStore.get().all().size());
+        assertTrue(Files.readString(file.toPath()).contains("device-1"));
+    }
+
+    @Test
+    void registrationsPerUserAreLimited() throws Exception {
+        for (int index = 0; index < RegistrationResource.MAX_REGISTRATIONS_PER_USER; index++) {
+            assertEquals(201, call(root, "PUT", "bouteiller/api/v1/registrations/device-" + index, "alice", aliceToken,
+                    registrationBody(TOKEN_A, null)).statusCode());
+        }
+        HttpResponse<String> refused = call(root, "PUT", "bouteiller/api/v1/registrations/one-more", "alice",
+                aliceToken, registrationBody(TOKEN_A, null));
+        assertEquals(409, refused.statusCode());
+        assertTrue(Json.parseObject(refused.body()).get("error") instanceof String);
+        assertNull(RegistrationStore.get().find("alice", "one-more"));
+        // Updates stay allowed, and other users have their own limit.
+        assertEquals(200, call(root, "PUT", "bouteiller/api/v1/registrations/device-0", "alice", aliceToken,
+                registrationBody("cd".repeat(32), null)).statusCode());
+        assertEquals(201, call(root, "PUT", PATH, "bob", bobToken, registrationBody(TOKEN_A, null)).statusCode());
+        // Deleting one makes room again.
+        assertEquals(204, call(root, "DELETE", "bouteiller/api/v1/registrations/device-0", "alice", aliceToken, null)
+                .statusCode());
+        assertEquals(201, call(root, "PUT", "bouteiller/api/v1/registrations/one-more", "alice", aliceToken,
+                registrationBody(TOKEN_A, null)).statusCode());
     }
 
     @Test

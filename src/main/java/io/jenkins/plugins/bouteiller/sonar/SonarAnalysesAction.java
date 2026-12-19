@@ -49,6 +49,18 @@ public final class SonarAnalysesAction extends InvisibleAction {
      * The log of a Maven project repeats the lines of its modules: the same task is recorded once.
      */
     static void record(Run<?, ?> run, List<SonarAnalysis> found) {
+        record(run, found, false);
+    }
+
+    /**
+     * Same as {@link #record(Run, List)} for analyses found after the build completed, off its thread: the build is
+     * saved whatever its state, since a Pipeline build saves itself for the last time before it stops building.
+     */
+    static void recordCompleted(Run<?, ?> run, List<SonarAnalysis> found) {
+        record(run, found, true);
+    }
+
+    private static void record(Run<?, ?> run, List<SonarAnalysis> found, boolean completed) {
         if (found.isEmpty()) {
             return;
         }
@@ -70,9 +82,15 @@ public final class SonarAnalysesAction extends InvisibleAction {
         if (!action.addAll(found)) {
             return;
         }
+        // Checked again here: the build may have been discarded while its logs were read, and saving it would then
+        // create its directory again, and index a build that no longer exists.
+        if (!target.getRootDir().isDirectory()) {
+            return;
+        }
         SonarIndex.get().update(target, action.getAnalyses());
-        // A build in progress is saved at its end; one already saved (analyses found as its log closes) is saved again.
-        if (!target.isBuilding()) {
+        // A build in progress is saved at its end; one already saved (analyses found as its log closes, or after it
+        // completed) is saved again.
+        if (completed || !target.isBuilding()) {
             try {
                 target.save();
             } catch (IOException e) {

@@ -9,6 +9,7 @@ import hudson.model.Run;
 import hudson.model.Saveable;
 import hudson.model.listeners.ItemListener;
 import hudson.model.listeners.SaveableListener;
+import io.jenkins.plugins.bouteiller.util.StoreFiles;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -35,6 +36,8 @@ public final class SonarIndex implements Saveable {
     /** Job full name → its analyses, one per project, branch and pull request. */
     private final Map<String, List<Entry>> jobs = new HashMap<>();
     private transient boolean loaded;
+    /** The file could neither be read nor moved aside: saving would overwrite what it holds. */
+    private transient boolean unwritable;
 
     /** The last analysis of a project by a job. */
     public static final class Entry {
@@ -94,14 +97,8 @@ public final class SonarIndex implements Saveable {
             return;
         }
         loaded = true;
-        XmlFile file = file();
-        if (file.exists()) {
-            try {
-                file.unmarshal(this);
-            } catch (IOException e) {
-                LOGGER.log(Level.WARNING, "Cannot read the SonarQube analyses from " + file, e);
-            }
-        }
+        // An unreadable file is moved aside rather than overwritten by the next save (cf. StoreFiles).
+        unwritable = !StoreFiles.load(file(), this, jobs::clear, LOGGER, "the SonarQube analyses");
     }
 
     @Override
@@ -110,6 +107,9 @@ public final class SonarIndex implements Saveable {
             return;
         }
         XmlFile file = file();
+        if (unwritable) {
+            throw new IOException("Not saved: " + file + " could not be read, nor moved aside");
+        }
         file.write(this);
         SaveableListener.fireOnChange(this, file);
     }

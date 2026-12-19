@@ -126,7 +126,10 @@ class SonarAnalysesTest {
     private WorkflowRun pipeline(String script) throws Exception {
         WorkflowJob job = j.createProject(WorkflowJob.class, "pipeline");
         job.setDefinition(new CpsFlowDefinition(script, true));
-        return j.buildAndAssertSuccess(job);
+        WorkflowRun run = j.buildAndAssertSuccess(job);
+        // The logs of the steps are read off the thread that completed the build.
+        SonarRunListener.awaitScans();
+        return run;
     }
 
     @Test
@@ -173,6 +176,15 @@ class SonarAnalysesTest {
                 + "  }\n"
                 + "}\n");
         assertEquals(List.of(analysis("app", "T1")), analyses(run));
+    }
+
+    @Test
+    void pipelineAnalysesKeptWithTheBuild() throws Exception {
+        // Recorded after the build completed, possibly after its last save: saved again.
+        pipeline("echo('" + RESULTS + "app\\n" + PROCESSING + "T1')");
+        j.jenkins.reload();
+        assertEquals(List.of(analysis("app", "T1")),
+                analyses(j.jenkins.getItemByFullName("pipeline", WorkflowJob.class).getBuildByNumber(1)));
     }
 
     @Test

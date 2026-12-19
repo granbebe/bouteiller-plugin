@@ -3,6 +3,7 @@ package io.jenkins.plugins.bouteiller.dependencytrack;
 import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
+import hudson.model.Job;
 import hudson.model.Run;
 import hudson.model.TaskListener;
 import hudson.model.listeners.RunListener;
@@ -34,12 +35,27 @@ public final class DependencyTrackRunListener extends RunListener<Run<?, ?>> {
         try {
             DependencyTrackUpload upload = find(run);
             if (upload != null && upload.identifiesProject()) {
-                DependencyTrackIndex.get().update(run, upload);
+                DependencyTrackIndex.get().update(target(run), upload);
             }
         } catch (IOException | RuntimeException | LinkageError e) {
             // Finding uploads must never fail a build.
             LOGGER.log(Level.WARNING, "Cannot read the Dependency-Track upload of " + run, e);
         }
+    }
+
+    /**
+     * The build an upload is recorded on: the build of the enclosing job, which has the same number, for a part of it
+     * (module of a Maven project, configuration of a multi-configuration project), as for the SonarQube analyses: the
+     * app shows the jobs users see.
+     */
+    static Run<?, ?> target(Run<?, ?> run) {
+        if (run.getParent().getParent() instanceof Job<?, ?> enclosing) {
+            Run<?, ?> build = enclosing.getBuildByNumber(run.getNumber());
+            if (build != null) {
+                return build;
+            }
+        }
+        return run;
     }
 
     /** The upload of a build: the project of its action when there is one, the address of the API from its log. */

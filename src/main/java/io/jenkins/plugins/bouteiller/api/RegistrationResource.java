@@ -14,7 +14,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Objects;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 
@@ -23,6 +22,12 @@ import org.kohsuke.stapler.StaplerResponse2;
  * their own devices.
  */
 final class RegistrationResource {
+    /**
+     * Registrations a user may hold, expired ones included: far more devices than a person uses, while bounding what
+     * one account (or a stolen API token) can add to the store and to every event dispatched.
+     */
+    static final int MAX_REGISTRATIONS_PER_USER = 20;
+
     private final String id;
 
     RegistrationResource(String id) {
@@ -52,10 +57,22 @@ final class RegistrationResource {
                     body = JsonResponses.readObject(request);
                     long now = System.currentTimeMillis();
                     boolean[] created = {false};
-                    Registration stored = Objects.requireNonNull(store.update(userId, id, previous -> {
+                    // Counted and stored under the lock of the store: concurrent creations cannot pass the limit.
+                    Registration stored = store.update(userId, id, previous -> {
                         created[0] = previous == null;
+                        if (previous == null && store.count(userId) >= MAX_REGISTRATIONS_PER_USER) {
+                            return null;
+                        }
                         return Registration.fromJson(id, userId, body, previous, now);
-                    }));
+                    });
+                    if (stored == null) {
+                        // 409 rather than 429: waiting does not help, the user must first delete a registration
+                        // (from the app or the administration page); the state of the server conflicts with the request.
+                        JsonResponses.error(response, HttpServletResponse.SC_CONFLICT,
+                                "too many registrations: at most " + MAX_REGISTRATIONS_PER_USER
+                                        + " devices per user; delete an old one first");
+                        return;
+                    }
                     JsonResponses.send(
                             response,
                             created[0] ? HttpServletResponse.SC_CREATED : HttpServletResponse.SC_OK,

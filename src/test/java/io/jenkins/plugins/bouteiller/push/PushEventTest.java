@@ -72,6 +72,34 @@ class PushEventTest {
     }
 
     @Test
+    void shortensTheTextsSoThatTheEncryptedEventFitsTheRelayLimit() throws Exception {
+        // Control characters take 6 bytes once escaped: 1500 of them alone exceed the limit.
+        String message = "\u0001\"".repeat(750);
+        String jobFullName = "folder/" + "j".repeat(200);
+        String buildUrl = "https://jenkins.example.com/job/folder/job/" + "j".repeat(200) + "/1/";
+        PushEvent event = new PushEvent("id", jobFullName, "Ünïcode ".repeat(300), 1, EventType.INPUT_PENDING, null,
+                "stage ".repeat(300), "x", message, null, "Jane \"Doe\" ".repeat(300), buildUrl, 0);
+        String json = Json.write(event.toJson("6E8B1F5C-2D4A-4B7E-9C3F-8A1D2E5F7B90"));
+        byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+        assertTrue(bytes.length <= PushEvent.MAX_JSON_BYTES, "length " + bytes.length);
+        String payload = EventCipher.encrypt(sequence(32), bytes);
+        assertTrue(payload.length() <= PushEvent.RELAY_PAYLOAD_LIMIT - PushEvent.RELAY_ENVELOPE_BYTES,
+                "payload " + payload.length());
+
+        Map<?, ?> parsed = (Map<?, ?>) Json.parse(json);
+        assertEquals(jobFullName, parsed.get("jobFullName"));
+        assertEquals(buildUrl, parsed.get("buildUrl"));
+        assertTrue(((String) parsed.get("inputMessage")).endsWith("…"));
+        // The record itself is unchanged: each device gets the same shortened texts.
+        assertEquals(message.substring(0, 20), event.inputMessage().substring(0, 20));
+
+        // A small event is left as it is.
+        PushEvent small = new PushEvent("id", "a", "a", 1, EventType.STARTED, null, null, null, null, null,
+                "Jane Doe", null, 0);
+        assertEquals("Jane Doe", small.toJson("s").get("culprit"));
+    }
+
+    @Test
     void hashesTheThreadId() {
         String threadId = PushEvent.threadId("6E8B1F5C-2D4A-4B7E-9C3F-8A1D2E5F7B90", "platform/payments-api/main");
         assertEquals(22, threadId.length());

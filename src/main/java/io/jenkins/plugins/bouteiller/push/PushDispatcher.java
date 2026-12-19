@@ -1,5 +1,6 @@
 package io.jenkins.plugins.bouteiller.push;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Extension;
 import hudson.model.Item;
 import hudson.model.User;
@@ -73,6 +74,9 @@ public final class PushDispatcher {
     public void setRelayFactory(Function<BouteillerConfiguration, Relay> relayFactory) {
         synchronized (this) {
             this.relayFactory = relayFactory;
+            if (relay != null) {
+                relay.shutdown();
+            }
             this.relay = null;
             this.relayKey = null;
         }
@@ -111,13 +115,29 @@ public final class PushDispatcher {
                 return;
             }
             for (Registration registration : RegistrationStore.get().all()) {
-                if (registration.getStatus() == Registration.Status.ACTIVE
-                        && registration.isSubscribed(event.jobFullName(), event.type())
-                        && canRead(registration.getUserId(), job)) {
-                    attempt(registration, event, 0);
+                // One registration that fails unexpectedly must not deprive the next ones of the event, nor fail
+                // silently: an exception of an executor task is otherwise swallowed by its future.
+                try {
+                    if (registration.getStatus() == Registration.Status.ACTIVE
+                            && registration.isSubscribed(event.jobFullName(), event.type())
+                            && canRead(registration.getUserId(), job)) {
+                        attempt(job, registration, event, 0);
+                    }
+                } catch (RuntimeException e) {
+                    LOGGER.log(Level.WARNING, "Cannot send event " + event.id() + " to registration "
+                            + registration.getId(), e);
                 }
             }
         });
+    }
+
+    /**
+     * Runs {@code task} on the push threads after {@code delayMillis}: for an event that must wait for something (the
+     * execution of an {@code input} step) by checking again later, without holding one of the threads meanwhile. The
+     * task must be short and never throw: an exception would be swallowed by its future.
+     */
+    public void schedule(Runnable task, long delayMillis) {
+        executor.schedule(task, delayMillis, TimeUnit.MILLISECONDS);
     }
 
     /** Sends the test notification of {@code POST /registrations/{id}/test} at once, without retry. */
@@ -138,10 +158,18 @@ public final class PushDispatcher {
         } catch (UsernameNotFoundException e) {
             LOGGER.fine(() -> "The user " + userId + " no longer exists: no notification");
             return false;
+        } catch (RuntimeException e) {
+            // The security realm out of reach (LDAP down, for instance): no notification for this user this time.
+            LOGGER.log(Level.WARNING, "Cannot check the permissions of " + userId + " on " + job.getFullName(), e);
+            return false;
         }
     }
 
-    private void attempt(Registration registration, PushEvent event, int attempt) {
+    private void attempt(Item job, Registration queued, PushEvent event, int attempt) {
+        Registration registration = attempt == 0 ? queued : stillWanted(job, queued, event);
+        if (registration == null) {
+            return;
+        }
         Relay.Result result = send(registration, event);
         switch (result.outcome()) {
             case DELIVERED -> LOGGER.fine(() -> "Event " + event.id() + " delivered to " + registration.getId());
@@ -157,7 +185,7 @@ public final class PushDispatcher {
                 if (attempt < delays.size()) {
                     LOGGER.fine(() -> "Event " + event.id() + " retried: " + result.detail());
                     executor.schedule(
-                            () -> attempt(registration, event, attempt + 1),
+                            () -> retry(job, registration, event, attempt + 1),
                             delays.get(attempt).toMillis(),
                             TimeUnit.MILLISECONDS);
                 } else {
@@ -168,12 +196,62 @@ public final class PushDispatcher {
         }
     }
 
+    /** A queued retry; an exception of a scheduled task would otherwise be swallowed by its future. */
+    private void retry(Item job, Registration registration, PushEvent event, int attempt) {
+        try {
+            attempt(job, registration, event, attempt);
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "Cannot send event " + event.id() + " to registration "
+                    + registration.getId(), e);
+        }
+    }
+
+    /**
+     * The registration to retry with, read again from the store: minutes may have passed since the event was queued.
+     * {@code null}, and the event is given up, when push was disabled, the registration was deleted, expired or now
+     * belongs to another device, the job is no longer subscribed to, or the user can no longer read it. A registration
+     * merely updated by the app (new access token, subscriptions) is used in its current form.
+     */
+    @CheckForNull
+    private static Registration stillWanted(Item job, Registration queued, PushEvent event) {
+        String reason = null;
+        Registration current = null;
+        if (!BouteillerConfiguration.get().isPushEnabled()) {
+            reason = "push notifications are disabled";
+        } else {
+            current = RegistrationStore.get().find(queued.getUserId(), queued.getId());
+            if (current == null) {
+                reason = "the registration was deleted";
+            } else if (current.getStatus() != Registration.Status.ACTIVE) {
+                reason = "the registration expired";
+            } else if (!current.deviceToken().equals(queued.deviceToken())) {
+                reason = "the registration now belongs to another device";
+            } else if (!current.isSubscribed(event.jobFullName(), event.type())) {
+                reason = "the job is no longer subscribed to";
+            } else if (!canRead(current.getUserId(), job)) {
+                reason = "the user can no longer read the job";
+            }
+        }
+        if (reason != null) {
+            String why = reason;
+            LOGGER.fine(() -> "Event " + event.id() + " for registration " + queued.getId() + " given up: " + why);
+            return null;
+        }
+        return current;
+    }
+
     private synchronized Relay relay() {
         BouteillerConfiguration configuration = BouteillerConfiguration.get();
         String key = configuration.getRelayUrl() + "|" + configuration.isUseProxy();
         if (relay == null || !key.equals(relayKey)) {
+            Relay previous = relay;
             relay = relayFactory.apply(configuration);
             relayKey = key;
+            if (previous != null) {
+                // Its threads and connections would otherwise live until garbage collected; a send in flight on it
+                // (another push thread) finishes, shutdown() being graceful.
+                previous.shutdown();
+            }
         }
         return relay;
     }
@@ -187,11 +265,17 @@ public final class PushDispatcher {
             LOGGER.log(Level.WARNING, "Cannot encrypt an event for registration " + registration.getId(), e);
             return new Relay.Result(Relay.Outcome.DROPPED, "encryption failed");
         }
-        return relay().send(new Relay.Request(
-                registration.deviceToken(),
-                registration.getEnvironment(),
-                registration.relayAccessToken(),
-                payload,
-                PushEvent.threadId(registration.getServerId(), event.jobFullName())));
+        try {
+            return relay().send(new Relay.Request(
+                    registration.deviceToken(),
+                    registration.getEnvironment(),
+                    registration.relayAccessToken(),
+                    payload,
+                    PushEvent.threadId(registration.getServerId(), event.jobFullName())));
+        } catch (RuntimeException e) {
+            // A relay address that is not a URL (saved despite the form check) fails here at every event.
+            LOGGER.log(Level.WARNING, "Cannot send an event to the relay " + BouteillerConfiguration.get().getRelayUrl(), e);
+            return new Relay.Result(Relay.Outcome.DROPPED, "cannot send to the relay: " + e);
+        }
     }
 }

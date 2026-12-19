@@ -16,12 +16,27 @@ import java.util.Set;
 /** Client of {@code POST /v1/push} of the APNs signing relay. */
 public final class RelayClient implements Relay {
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
-    /** The relay may wait up to 10 s for a free HTTP/2 stream to APNs before answering: leave it room. */
+    /**
+     * The relay answers within 25 s ({@code ApnsClient.SEND_DEADLINE}), free HTTP/2 stream to APNs and retries
+     * included: an answer after this timeout would come once the notification is already queued again.
+     */
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(30);
 
     /** APNs reasons that mean the device token will never work again. */
     private static final Set<String> DEAD_TOKEN_REASONS =
             Set.of("BadDeviceToken", "DeviceTokenNotForTopic", "Unregistered", "ExpiredToken");
+
+    /**
+     * Errors of a relay 400 that concern the registration, not the event: the device token is malformed, or the relay
+     * refuses its environment (development builds, accepted by a relay of tests only). Every later event would get the
+     * same answer, so the registration expires; the app registers again. Matched on the exact messages of the relay
+     * ({@code RelayService.parseDeviceToken} and {@code parseEnvironment}), which the deployed relays already send; any
+     * other 400 (a malformed payload, a fault of the plugin) only drops the event.
+     */
+    private static final Set<String> DEAD_REGISTRATION_ERRORS = Set.of(
+            "deviceToken must be the device token in hexadecimal",
+            "the development environment is not accepted by this relay",
+            "environment must be \"development\" or \"production\"");
 
     private final URI pushUri;
     private final HttpClient client;
@@ -53,7 +68,11 @@ public final class RelayClient implements Relay {
                 .timeout(REQUEST_TIMEOUT)
                 .GET()
                 .build();
-        HttpResponse<String> response = newClient(useProxy).send(request, HttpResponse.BodyHandlers.ofString());
+        HttpResponse<String> response;
+        // A client per check (a form button): closed at once, with its connections and selector thread.
+        try (HttpClient client = newClient(useProxy)) {
+            response = client.send(request, HttpResponse.BodyHandlers.ofString());
+        }
         if (response.statusCode() != 200 || !(Json.parse(response.body()) instanceof Map<?, ?> body)
                 || !(body.get("challenge") instanceof String)) {
             throw new IOException("HTTP " + response.statusCode());
@@ -86,6 +105,12 @@ public final class RelayClient implements Relay {
         return interpret(response.statusCode(), response.body());
     }
 
+    /** Lets the sends in flight finish, then closes the connections; a send started after fails ({@code RETRY}). */
+    @Override
+    public void shutdown() {
+        client.shutdown();
+    }
+
     /** Outcome of an answer of the relay. */
     static Result interpret(int status, String body) {
         Map<?, ?> json;
@@ -110,6 +135,14 @@ public final class RelayClient implements Relay {
                     return new Result(Outcome.RETRY, detail);
                 }
                 return new Result(Outcome.DROPPED, detail);
+            }
+            case 400 -> {
+                return new Result(
+                        // Set.of refuses contains(null): a 400 without an error is not one of them.
+                        error instanceof String message && DEAD_REGISTRATION_ERRORS.contains(message)
+                                ? Outcome.EXPIRED
+                                : Outcome.DROPPED,
+                        "relay 400 " + error);
             }
             case 401 -> {
                 return new Result(Outcome.EXPIRED, "access token refused by the relay");

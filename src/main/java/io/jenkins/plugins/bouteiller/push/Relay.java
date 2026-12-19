@@ -33,4 +33,10 @@ public interface Relay {
 
     /** Blocks until the relay answered; never throws. */
     Result send(Request request);
+
+    /**
+     * Releases the connections once this relay is replaced (new relay URL or proxy choice). Sends already in flight
+     * finish; none is started after. Never throws.
+     */
+    default void shutdown() {}
 }

@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.Launcher;
+import hudson.matrix.AxisList;
+import hudson.matrix.MatrixProject;
+import hudson.matrix.TextAxis;
 import hudson.model.AbstractBuild;
 import hudson.model.BuildListener;
 import hudson.model.FreeStyleProject;
@@ -136,6 +139,18 @@ class DependencyTrackApiTest {
         assertEquals("shop-stable", jobs("alice", aliceToken).get(0).get("job"));
         job.delete();
         assertTrue(jobs("alice", aliceToken).isEmpty());
+    }
+
+    @Test
+    void configurationsOfAMatrixProjectAreRecordedOnTheProject() throws Exception {
+        // Each configuration uploads; the upload is recorded on the build of the project, the job users see.
+        MatrixProject project = j.createProject(MatrixProject.class, "matrix");
+        project.setAxes(new AxisList(new TextAxis("jdk", "21", "25")));
+        project.getBuildersList().add(asynchronous(UUID));
+        j.buildAndAssertSuccess(project);
+        List<Map<String, Object>> jobs = jobs("alice", aliceToken);
+        assertEquals(List.of("matrix"), jobs.stream().map(job -> job.get("job")).toList());
+        assertEquals(1L, firstUpload(jobs.get(0)).get("build"));
     }
 
     @Test

@@ -8,6 +8,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 import org.jenkinsci.plugins.workflow.actions.LogAction;
@@ -21,15 +22,28 @@ import org.jenkinsci.plugins.workflow.job.WorkflowRun;
  * that printed something: a scanner prints its two lines at the end of its analysis, which ends its step in most
  * builds ({@code sh 'mvn verify sonar:sonar'}, {@code sh 'sonar-scanner'}). Reading only the end bounds the cost for
  * builds with huge logs; lines printed by the same step after more than {@link #TAIL} bytes are missed.
+ *
+ * <p>A Pipeline of thousands of steps would still read megabytes: the steps are read from the last one backwards, and
+ * reading stops after {@link #BUDGET} bytes in all, so the analyses of the earliest steps of such a build are missed
+ * (scanners usually run late in a build). Every step that printed something is read, whatever its kind: a scanner can
+ * print through {@code sh}, {@code bat}, {@code powershell}, but also a step of another plugin.
  */
 public final class PipelineSonarLogs {
     /** Bytes read at the end of the log of each step. */
     static final int TAIL = 64 * 1024;
 
+    /** Bytes read in all for one build: 256 full tails. */
+    static final long BUDGET = 16L * 1024 * 1024;
+
     private PipelineSonarLogs() {}
 
     /** The analyses of a Pipeline build, in the order of its steps; empty for another build. */
     public static List<SonarAnalysis> analyses(Run<?, ?> run) throws IOException {
+        return analyses(run, BUDGET);
+    }
+
+    /** Same as {@link #analyses(Run)}, reading at most {@code budget} bytes; replaced in tests. */
+    static List<SonarAnalysis> analyses(Run<?, ?> run, long budget) throws IOException {
         if (!(run instanceof WorkflowRun workflow)) {
             return List.of();
         }
@@ -37,16 +51,27 @@ public final class PipelineSonarLogs {
         if (execution == null) {
             return List.of();
         }
-        List<SonarAnalysis> analyses = new ArrayList<>();
-        // In the order the steps ran (node identifiers are increasing numbers), so that analyses keep that order.
+        // In the order the steps ran (node identifiers are increasing numbers), so that analyses keep that order; read
+        // from the last step backwards, so that the budget keeps the latest ones.
         List<FlowNode> nodes = new ArrayList<>(new DepthFirstScanner().allNodes(execution));
-        nodes.sort(Comparator.comparingLong(PipelineSonarLogs::order));
+        nodes.sort(Comparator.comparingLong(PipelineSonarLogs::order).reversed());
+        List<List<SonarAnalysis>> perStep = new ArrayList<>();
+        long left = budget;
         for (FlowNode node : nodes) {
+            if (left <= 0) {
+                break;
+            }
             LogAction log = node.getPersistentAction(LogAction.class);
             if (log != null) {
-                analyses.addAll(scan(log.getLogText()));
+                AnnotatedLargeText<?> text = log.getLogText();
+                long read = Math.min(text.length(), Math.min(TAIL, left));
+                left -= read;
+                perStep.add(scan(text, read));
             }
         }
+        Collections.reverse(perStep);
+        List<SonarAnalysis> analyses = new ArrayList<>();
+        perStep.forEach(analyses::addAll);
         return analyses;
     }
 
@@ -58,12 +83,13 @@ public final class PipelineSonarLogs {
         }
     }
 
-    private static List<SonarAnalysis> scan(AnnotatedLargeText<?> text) throws IOException {
+    /** The analyses in the last {@code tail} bytes of the log of a step. */
+    private static List<SonarAnalysis> scan(AnnotatedLargeText<?> text, long tail) throws IOException {
         long length = text.length();
-        if (length == 0) {
+        if (length == 0 || tail <= 0) {
             return List.of();
         }
-        long start = Math.max(0, length - TAIL);
+        long start = Math.max(0, length - tail);
         ByteArrayOutputStream bytes = new ByteArrayOutputStream((int) (length - start));
         // The offset after the bytes read: none read when the log is gone (build deleted meanwhile).
         if (text.writeRawLogTo(start, bytes) <= start) {

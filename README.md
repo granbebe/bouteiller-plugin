@@ -1,7 +1,8 @@
 # Bouteiller plugin
 
-Jenkins plugin of [Bouteiller](https://bouteiller.mannocci.fr), the Jenkins client for iPhone and iPad. Optional: the
-app works without it. It brings:
+Jenkins plugin of [Bouteiller](https://bouteiller.mannocci.fr), the Jenkins client for iPhone and iPad
+([App Store](https://apps.apple.com/app/id6828097946?ppid=386edd53-2e0e-4db6-808b-ec8c397e36bf)). Optional: the app
+works without it. It brings:
 
 - **Push notifications**: build started, succeeded, failed (with the failed stage of a Pipeline), unstable, fixed,
   aborted, and input pending, sent within seconds even when the device cannot reach Jenkins (no VPN needed on the
